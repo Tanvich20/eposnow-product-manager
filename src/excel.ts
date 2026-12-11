@@ -10,7 +10,7 @@ export interface ProductRow {
   description: string;
   /** Tax rate name (e.g. GST). Blank = no tax. */
   taxRate: string;
-  /** Sale price excluding tax (only with a tax rate). */
+  /** Optional sale price excluding tax (EPOS calculates it from the inc-tax price). */
   priceExTax: string;
   /** Sale price including tax. */
   price: string;
@@ -86,7 +86,6 @@ export function parseRows(sheet: ExcelJS.Worksheet): ParsedSheet {
     if (priceExTax === null) return fail(`PriceExTax "${exRaw}" is not a valid amount`);
     if (!name) return fail('Name is required (used to verify and to add the product)');
     if (!price) return fail('PriceIncTax is required');
-    if (taxRate && !priceExTax) return fail(`PriceExTax is required when TaxRate is "${taxRate}"`);
 
     rows.push({
       rowNumber,
@@ -189,7 +188,7 @@ export async function writeTemplate(file: string): Promise<string> {
     ['Name', 'Required. If the barcode exists with a different name, the name is updated to this.'],
     ['Description', 'Used when adding a new product.'],
     ['TaxRate', 'Optional dropdown (GST). Blank = no tax; then only PriceIncTax is needed.'],
-    ['PriceExTax', 'Required only when TaxRate is chosen.'],
+    ['PriceExTax', 'Optional. With a TaxRate, EPOS calculates it from PriceIncTax; if you fill it, it must agree with PriceIncTax.'],
     ['PriceIncTax', 'Required. Barcode exists with a different price/name/tax rate -> edited (Quick Edit when only name/price change, full Edit when the tax rate changes). Barcode not found -> new product added.'],
     ['Checkboxes', 'Used when adding. Labels separated by ; (e.g. Sell on till;Track stock). Prefix with - to untick.'],
     ['Run', 'Y (default) to process the row, N to skip it. Sample rows are set to N.'],

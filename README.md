@@ -22,7 +22,7 @@ One row per product. For each row the tool searches EPOS by **Barcode** (or Name
 | Name | Required; the record's name is corrected to this if different |
 | Description | Used when adding |
 | TaxRate | Optional dropdown (`GST`). Blank = no tax |
-| PriceExTax | Required only when a TaxRate is chosen |
+| PriceExTax | Optional - with a TaxRate, EPOS works it out from PriceIncTax; if filled it must agree |
 | PriceIncTax | Required. With no tax, this is the only price needed |
 | Checkboxes | Used when adding; labels separated by `;` (prefix `-` to untick). "Sell on till" is OFF on new products unless listed |
 | Run | `N` skips the row |

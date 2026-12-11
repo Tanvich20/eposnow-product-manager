@@ -106,12 +106,15 @@ export class ProductsPage {
       return;
     }
     await qa(this.form, buttonId).first().click();
-    await this.page.waitForURL((u) => /ProductList\.aspx/i.test(u.toString()), { timeout: 45_000 }).catch(async () => {
-      const err = await this.form.locator('[role="alert"], .error, .Mui-error').first().textContent({ timeout: 1_000 }).catch(() => null);
-      throw new Error(`Save did not return to the product list${err ? `: ${err.trim()}` : ''}`);
-    });
+    const onList = (u: URL) => /ProductList\.aspx/i.test(u.toString());
+    const landed = await this.page.waitForURL(onList, { timeout: 20_000 }).then(() => true, () => false);
+    if (landed) return;
+    // EPOS sometimes stays on the form after a successful save; only fail if it shows an error.
+    const err = await this.form.locator('[role="alert"], .error, .Mui-error').first().textContent({ timeout: 1_000 }).catch(() => null);
+    if (err?.trim()) throw new Error(`Save was rejected: ${err.trim()}`);
+    log('Did not land on the product list after saving; going there directly (the result is verified next).', 'warn');
+    await this.open();
   }
-
   // -------------------------------------------------------------- UPSERT
   /** Barcode lookup. None -> add; price and/or name differ -> edit both; same -> nothing. */
   async upsert(row: ProductRow): Promise<{ action: 'Added' | 'Updated' | 'Unchanged'; message: string }> {
@@ -242,13 +245,16 @@ export class ProductsPage {
     }
     await this.setNumber(this.form, 'product-pricing__sale-price-inc', row.price);
     const ex = qa(this.form, 'product-pricing__sale-price-exc');
+    await this.page.waitForTimeout(300);
+    const computed = await ex.inputValue();
     if (row.taxRate) {
-      await this.setNumber(this.form, 'product-pricing__sale-price-exc', row.priceExTax);
-      const inc = await qa(this.form, 'product-pricing__sale-price-inc').inputValue();
-      if (money(inc) !== money(row.price)) {
-        throw new Error(`PriceExTax ${row.priceExTax} and PriceIncTax ${row.price} do not agree for ${row.taxRate} (EPOS computed inc = ${inc})`);
+      // EPOS calculates the ex-tax price from the inc-tax price; only cross-check a supplied value.
+      log(`EPOS calculated ex-tax price: ${computed || '(empty)'}`);
+      if (!computed) throw new Error(`EPOS did not calculate the ex-tax price for ${row.taxRate}`);
+      if (row.priceExTax && Math.abs(money(computed) - money(row.priceExTax)) > 0.011) {
+        throw new Error(`PriceExTax ${row.priceExTax} does not agree with PriceIncTax ${row.price} for ${row.taxRate} (EPOS calculates ${computed})`);
       }
-    } else if (money(await ex.inputValue()) !== money(row.price)) {
+    } else if (money(computed) !== money(row.price)) {
       await this.setNumber(this.form, 'product-pricing__sale-price-exc', row.price);
     }
   }
