@@ -1,0 +1,40 @@
+# EPOS Now Product Manager
+
+Excel-driven Playwright automation for the EPOS Now Back Office: add new products or update prices, driven by barcode lookup.
+
+## Quick start
+1. Double-click `run-ui.bat` (first run installs dependencies and creates `.env` – fill in `EPOS_EMAIL` / `EPOS_PASSWORD`).
+2. In the page that opens: download the template, fill it in, choose the file, leave **Dry run** ticked, click **Start**.
+3. When the log says the MFA page is showing, type the SMS code in the page (or in the browser). You have `MFA_WAIT_MINUTES` (default 3).
+4. Download the results workbook (Status / Message / ProcessedAt added per row). Failure screenshots are in `output\screenshots`.
+
+CLI alternative: `run-cli.bat` (file picker) or `npm start -- input\products.xlsx [--dry-run]`.
+
+## Excel columns
+One row per product. For each row the tool searches EPOS by **Barcode** (or Name if blank):
+- no record with that barcode -> **adds** a new product (barcode is the unique key, so a barcode is never duplicated);
+- record found and Price and/or Name differ -> **edits** the price and name;
+- record found and both match -> nothing to do.
+
+| Column | Notes |
+|---|---|
+| Barcode | Lookup key (Text format) |
+| Name | Required; the record's name is corrected to this if different |
+| Description | Used when adding |
+| TaxRate | Optional dropdown (`GST`). Blank = no tax |
+| PriceExTax | Required only when a TaxRate is chosen |
+| PriceIncTax | Required. With no tax, this is the only price needed |
+| Checkboxes | Used when adding; labels separated by `;` (prefix `-` to untick). "Sell on till" is OFF on new products unless listed |
+| Run | `N` skips the row |
+
+## Disclaimer
+Unofficial; not affiliated with EPOS Now. It drives the Back Office web UI, so a UI change can break it. **Always dry-run first** (nothing is saved) and use at your own risk. If the UI changes, `npm run inspect` saves page HTML/screenshots to `snapshots\` to help update the selectors.
+
+## Security
+Credentials live only in your local `.env` (git-ignored). The session is cached in `.auth\` to skip login/MFA while valid. Never commit either.
+
+## Commands
+`npm run ui` · `npm start -- <file> [--dry-run]` · `npm run template` · `npm run inspect` · `npm test` · `npm run typecheck`
+
+## Quick Edit vs full Edit
+Search always ticks *Show Price Details*. If only the name and/or inc-tax price differ (tax rate unchanged) the grid's **Quick Edit** is used; if the tax rate differs, the full **Edit** form is used (it has the ex-tax price and tax dropdown).

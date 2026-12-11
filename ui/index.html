@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>EPOS Now Product Manager</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { --blue:#1f4e79; --bg:#f4f6f9; }
+  * { box-sizing: border-box; }
+  body { font-family: Segoe UI, Arial, sans-serif; background: var(--bg); margin: 0; color:#222; }
+  header { background: var(--blue); color:#fff; padding: 16px 28px; }
+  header h1 { margin:0; font-size: 20px; }
+  main { max-width: 980px; margin: 22px auto; padding: 0 18px; display: grid; gap: 16px; }
+  .card { background:#fff; border-radius:10px; padding:18px 20px; box-shadow:0 1px 4px rgba(0,0,0,.12); }
+  .card h2 { margin:0 0 10px; font-size:16px; color: var(--blue); }
+  button, .btn { background: var(--blue); color:#fff; border:0; border-radius:6px; padding:9px 16px; font-size:14px; cursor:pointer; text-decoration:none; display:inline-block; }
+  button.secondary, .btn.secondary { background:#fff; color:var(--blue); border:1px solid var(--blue); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  input[type=text] { padding:8px 10px; font-size:18px; letter-spacing:4px; width:150px; border:1px solid #aaa; border-radius:6px; }
+  #log { background:#1e1e1e; color:#d4d4d4; font: 12.5px/1.45 Consolas, monospace; padding:12px; border-radius:8px; height:340px; overflow:auto; white-space:pre-wrap; }
+  .ok{color:#6fdc8c}.warn{color:#ffd166}.error{color:#ff7b7b}
+  .badge { padding:3px 10px; border-radius:12px; font-size:12px; background:#e2e8f0; }
+  .badge.run { background:#fff3cd; } .badge.idle { background:#d9f2e1; }
+  small { color:#555; }
+</style>
+</head>
+<body>
+<header><h1>EPOS Now Product Manager <span id="state" class="badge idle" style="margin-left:10px">Idle</span></h1></header>
+<main>
+  <div class="card">
+    <h2>1. Get the Excel template</h2>
+    <p><small>One sheet, one row per product. Each barcode is looked up: missing/incorrect = added, wrong price = edited. Sample rows are set to Run = N.</small></p>
+    <a class="btn secondary" href="/api/template">Download template (.xlsx)</a>
+  </div>
+
+  <div class="card">
+    <h2>2. Choose your file and start</h2>
+    <div class="row">
+      <input type="file" id="file" accept=".xlsx" />
+      <label><input type="checkbox" id="dry" checked /> Dry run (do everything except click Save)</label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="start">Start</button>
+      <button id="inspect" class="secondary" title="Saves page HTML/screenshots so selectors can be tuned">Inspect mode</button>
+      <a id="results" class="btn secondary" href="/api/results" style="display:none">Download results (.xlsx)</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. SMS code (MFA)</h2>
+    <p><small>When the log says MFA page detected, type the 6-digit code here <i>or</i> directly in the browser window.</small></p>
+    <div class="row">
+      <input type="text" id="code" maxlength="8" placeholder="123456" />
+      <button id="send" class="secondary">Submit code</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Live log</h2>
+    <div id="log"></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+function add(line, level) {
+  const d = document.createElement('div');
+  d.className = level; d.textContent = line;
+  logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight;
+}
+function setRunning(r) {
+  $('state').textContent = r ? 'Running' : 'Idle';
+  $('state').className = 'badge ' + (r ? 'run' : 'idle');
+  $('start').disabled = r; $('inspect').disabled = r;
+}
+const es = new EventSource('/api/events');
+es.onmessage = (m) => {
+  const e = JSON.parse(m.data);
+  if (e.level === 'done') { setRunning(false); checkResults(); return; }
+  add(e.line, e.level);
+};
+async function checkResults() {
+  const r = await fetch('/api/results', { method: 'HEAD' }).catch(() => null);
+  $('results').style.display = r && r.ok ? 'inline-block' : 'none';
+}
+$('start').onclick = async () => {
+  const f = $('file').files[0];
+  if (!f) return alert('Choose an .xlsx file first.');
+  if (!$('dry').checked && !confirm('This will SAVE changes in EPOS Now. Continue?')) return;
+  setRunning(true); logEl.textContent = '';
+  const res = await fetch(`/api/run?name=${encodeURIComponent(f.name)}&dryRun=${$('dry').checked ? 1 : 0}`, { method: 'POST', body: await f.arrayBuffer() });
+  if (!res.ok) { setRunning(false); add((await res.json()).error, 'error'); }
+};
+$('inspect').onclick = async () => {
+  setRunning(true); logEl.textContent = '';
+  const res = await fetch('/api/inspect', { method: 'POST' });
+  if (!res.ok) { setRunning(false); add((await res.json()).error, 'error'); }
+};
+$('send').onclick = async () => {
+  const res = await fetch('/api/mfa', { method: 'POST', body: JSON.stringify({ code: $('code').value }) });
+  if (res.ok) { add('SMS code sent to the browser.', 'ok'); $('code').value = ''; }
+  else add((await res.json()).error, 'error');
+};
+fetch('/api/status').then((r) => r.json()).then((s) => { setRunning(s.running); checkResults(); });
+</script>
+</body>
+</html>
