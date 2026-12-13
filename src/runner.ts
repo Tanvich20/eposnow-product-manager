@@ -1,10 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import { chromium } from 'playwright';
+import { chromium, Page } from 'playwright';
 import { login } from './auth.js';
 import { cloudSync } from './cloudsync.js';
-import { Config, loadConfig } from './config.js';
-import { RowResult, readProducts, writeResults } from './excel.js';
+import { Config, URLS, loadConfig } from './config.js';
+import { ProductRow, RowResult, readProducts, writeResults } from './excel.js';
 import { MfaChannel, log } from './logger.js';
 import { ProductsPage } from './products.js';
 
@@ -52,23 +52,54 @@ export async function runBatch(opts: RunOptions): Promise<RunSummary> {
 
     try {
       const page = await login(context, cfg, opts.mfa);
-      const products = new ProductsPage(page, dryRun);
-
-      for (const row of toRun) {
-        const label = `Row ${row.rowNumber} ${row.barcode} ${row.name}`;
-        log(`--- ${label}`);
-        try {
-          const { message } = await products.upsert(row);
-          results.push({ rowNumber: row.rowNumber, status: dryRun ? 'DRY-RUN' : 'PASS', message });
-          log(`${label}: ${message}`, 'ok');
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const shot = path.join(cfg.outputDir, 'screenshots', `row-${row.rowNumber}.png`);
-          await page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-          results.push({ rowNumber: row.rowNumber, status: 'FAIL', message });
-          log(`${label}: FAILED - ${message}`, 'error');
+      const processRows = async (workerPage: Page, chunk: ProductRow[], tag: string) => {
+        const products = new ProductsPage(workerPage, dryRun);
+        for (const row of chunk) {
+          const label = `${tag}Row ${row.rowNumber} ${row.barcode} ${row.name}`;
+          log(`--- ${label}`);
+          try {
+            const { message } = await products.upsert(row);
+            results.push({ rowNumber: row.rowNumber, status: dryRun ? 'DRY-RUN' : 'PASS', message });
+            log(`${label}: ${message}`, 'ok');
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            const shot = path.join(cfg.outputDir, 'screenshots', `row-${row.rowNumber}.png`);
+            await workerPage.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
+            results.push({ rowNumber: row.rowNumber, status: 'FAIL', message });
+            log(`${label}: FAILED - ${message}`, 'error');
+          }
         }
+      };
+
+      // Rows sharing a barcode go to the same worker so they never race each other.
+      const workers = Math.max(1, Math.min(cfg.workers, toRun.length));
+      const chunks: ProductRow[][] = Array.from({ length: workers }, () => []);
+      const owner = new Map<string, number>();
+      for (const row of toRun) {
+        let w = row.barcode ? owner.get(row.barcode) : undefined;
+        if (w === undefined) {
+          w = chunks.reduce((best, c, i) => (c.length < chunks[best].length ? i : best), 0);
+          if (row.barcode) owner.set(row.barcode, w);
+        }
+        chunks[w].push(row);
       }
+      if (workers > 1) log(`Running with ${workers} workers (${chunks.map((c) => c.length).join('/')} rows).`);
+
+      const state = await context.storageState();
+      const extra = await Promise.all(
+        chunks.slice(1).map(async () => {
+          const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, storageState: state });
+          ctx.setDefaultTimeout(cfg.timeout);
+          const p = await ctx.newPage();
+          await p.goto(URLS.backOfficeHome, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
+          return p;
+        }),
+      );
+      await Promise.all([
+        processRows(page, chunks[0], workers > 1 ? '[W1] ' : ''),
+        ...extra.map((p, i) => processRows(p, chunks[i + 1], `[W${i + 2}] `)),
+      ]);
+      results.sort((x, y) => x.rowNumber - y.rowNumber);
 
       const changed = results.some((r) => r.status === 'PASS');
       if (!cfg.cloudSync) {

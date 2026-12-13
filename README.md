@@ -44,5 +44,5 @@ Search always ticks *Show Price Details*. If only the name and/or inc-tax price 
 After all rows are processed and at least one product was added/updated, the tool opens Setup -> Cloud Sync, ticks **Sync All Locations** and clicks **Schedule Sync** (Sync Immediately). Skipped in dry runs. Disable with `CLOUD_SYNC=false` in .env.
 
 ## Multiple workers
-Not supported by default (single shared session, same-barcode race risks, ASP.NET WebForms pages). If ever needed, split rows across 2-3 browser contexts and run Cloud Sync once after all finish.
+Set `WORKERS=2` or `3` in .env (max 3, default 1). Rows are split across separate browser windows sharing one login (MFA is entered once). Rows with the same barcode always go to the same worker, and Cloud Sync runs once at the very end after all workers finish. Use 1 if you see errors/timeouts from EPOS.
 
