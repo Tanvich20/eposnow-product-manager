@@ -12,6 +12,8 @@ export interface ProductRow {
   taxRate: string;
   /** Optional sale price excluding tax (EPOS calculates it from the inc-tax price). */
   priceExTax: string;
+  /** Optional cost price excluding tax. */
+  costPrice: string;
   /** Sale price including tax. */
   price: string;
   /** Labels of the checkboxes to tick when a new product is added. */
@@ -29,7 +31,7 @@ export interface ParsedSheet {
 }
 
 export const SHEET_NAME = 'Products';
-export const HEADERS = ['Barcode', 'Name', 'Description', 'TaxRate', 'PriceExTax', 'PriceIncTax', 'Checkboxes', 'Run'] as const;
+export const HEADERS = ['Barcode', 'Name', 'Description', 'TaxRate', 'PriceExTax', 'PriceIncTax', 'CostPrice', 'Checkboxes', 'Run'] as const;
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -80,6 +82,9 @@ export function parseRows(sheet: ExcelJS.Worksheet): ParsedSheet {
     const priceRaw = get(row, 'PriceIncTax') || get(row, 'Price');
     const price = priceRaw ? normalisePrice(priceRaw) : '';
     if (price === null) return fail(`PriceIncTax "${priceRaw}" is not a valid amount`);
+    const costRaw = get(row, 'CostPrice');
+    const costPrice = costRaw ? normalisePrice(costRaw) : '';
+    if (costPrice === null) return fail(`CostPrice "${costRaw}" is not a valid amount`);
     const taxRate = get(row, 'TaxRate');
     const exRaw = get(row, 'PriceExTax');
     const priceExTax = taxRate && exRaw ? normalisePrice(exRaw) : '';
@@ -95,6 +100,7 @@ export function parseRows(sheet: ExcelJS.Worksheet): ParsedSheet {
       taxRate,
       priceExTax,
       price,
+      costPrice,
       checkboxes: get(row, 'Checkboxes')
         .split(/[;,]/)
         .map((s) => s.trim())
@@ -171,13 +177,13 @@ export async function writeTemplate(file: string): Promise<string> {
   sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E79' } };
 
-  sheet.addRow(['9300000000011', 'Sample Basmati Rice 5kg', 'Premium basmati rice', 'GST', 22.72, 24.99, 'Sell on till', 'N']);
-  sheet.addRow(['9300000000028', 'Sample Jasmine Rice 5kg', '', '', '', 19.5, '', 'N']);
+  sheet.addRow(['9300000000011', 'Sample Basmati Rice 5kg', 'Premium basmati rice', 'GST', 22.72, 24.99, 18.5, 'Sell on till', 'N']);
+  sheet.addRow(['9300000000028', 'Sample Jasmine Rice 5kg', '', '', '', 19.5, '', '', 'N']);
 
-  [18, 32, 34, 10, 12, 12, 28, 8].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
+  [18, 32, 34, 10, 12, 12, 12, 28, 8].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
   for (const c of [1, 2]) sheet.getColumn(c).numFmt = '@'; // keep barcodes as text
   for (let r = 2; r <= 500; r++) {
-    sheet.getCell(r, 8).dataValidation = { type: 'list', allowBlank: true, formulae: ['"Y,N"'] };
+    sheet.getCell(r, 9).dataValidation = { type: 'list', allowBlank: true, formulae: ['"Y,N"'] };
     sheet.getCell(r, 4).dataValidation = { type: 'list', allowBlank: true, formulae: ['"GST"'] };
   }
 
@@ -189,7 +195,8 @@ export async function writeTemplate(file: string): Promise<string> {
     ['Description', 'Used when adding a new product.'],
     ['TaxRate', 'Optional dropdown (GST). Blank = no tax; then only PriceIncTax is needed.'],
     ['PriceExTax', 'Optional. With a TaxRate, EPOS calculates it from PriceIncTax; if you fill it, it must agree with PriceIncTax.'],
-    ['PriceIncTax', 'Required. Barcode exists with a different price/name/tax rate -> edited (Quick Edit when only name/price change, full Edit when the tax rate changes). Barcode not found -> new product added.'],
+    ['PriceIncTax', 'Required. Existing product: the price is only RAISED - if the sheet price is higher than the portal price it is updated, otherwise the portal price is kept (a tax rate change still applies). Name/tax differences are edited (Quick Edit when only name/price change, full Edit when the tax rate changes). Barcode not found -> new product added.'],
+    ['CostPrice', 'Optional cost price (ex tax). Blank = leave the cost alone. Applied on add, and on edit when it differs.'],
     ['Checkboxes', 'Used when adding. Labels separated by ; (e.g. Sell on till;Track stock). Prefix with - to untick.'],
     ['Run', 'Y (default) to process the row, N to skip it. Sample rows are set to N.'],
   ];

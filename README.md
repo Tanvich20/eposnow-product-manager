@@ -13,7 +13,7 @@ CLI alternative: `run-cli.bat` (file picker) or `npm start -- input\products.xls
 ## Excel columns
 One row per product. For each row the tool searches EPOS by **Barcode** (or Name if blank):
 - no record with that barcode -> **adds** a new product (barcode is the unique key, so a barcode is never duplicated);
-- record found and Price and/or Name differ -> **edits** the price and name;
+- record found: the price is only **raised** (sheet higher than portal -> updated; equal/lower -> portal price kept, even when the tax rate changes); Name/TaxRate/CostPrice differences -> **edits** the price and name;
 - record found and both match -> nothing to do.
 
 | Column | Notes |
@@ -24,6 +24,7 @@ One row per product. For each row the tool searches EPOS by **Barcode** (or Name
 | TaxRate | Optional dropdown (`GST`). Blank = no tax |
 | PriceExTax | Optional - with a TaxRate, EPOS works it out from PriceIncTax; if filled it must agree |
 | PriceIncTax | Required. With no tax, this is the only price needed |
+| CostPrice | Optional cost price (ex tax). Set on add; on edit it is updated if it differs |
 | Checkboxes | Used when adding; labels separated by `;` (prefix `-` to untick). "Sell on till" is OFF on new products unless listed |
 | Run | `N` skips the row |
 

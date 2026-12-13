@@ -24,6 +24,7 @@ export interface GridRow {
   description: string;
   barcode: string;
   price: string;
+  cost: string;
   taxRate: string;
 }
 
@@ -77,6 +78,7 @@ export class ProductsPage {
         const col = heads.findIndex((h) => h.startsWith('tax rate'));
         const taxCell = col >= 0 ? tr?.children[col] : undefined;
         return {
+          cost: (document.getElementById(pre + 'CostLabel_' + n)?.textContent ?? '').trim(),
           taxRate: (taxCell?.textContent ?? '').trim(),
           index: n,
           name: (el.textContent ?? '').trim(),
@@ -140,17 +142,22 @@ export class ProductsPage {
       throw new Error(`Ambiguous: ${found.length} products share "${row.barcode || row.name}" (${found.map((r) => `${r.name} @ ${r.price}`).join('; ')}). Remove duplicates in EPOS first.`);
     }
     const hit = found[0];
-    const priceDiff = money(hit.price) !== money(row.price);
+    // Price is only ever raised: keep the portal price when the sheet's is equal or lower.
+    const raise = money(row.price) > money(hit.price);
+    if (!raise && money(row.price) < money(hit.price)) log(`Portal price ${hit.price} is higher than sheet ${row.price}; keeping the portal price.`);
+    const keep = raise ? row : { ...row, price: money(hit.price).toFixed(2), priceExTax: '' };
+    const priceDiff = raise;
+    const costDiff = !!row.costPrice && money(hit.cost) !== money(row.costPrice);
     const nameDiff = squash(hit.name) !== squash(row.name);
     const taxDiff = squash(hit.taxRate) !== squash(row.taxRate);
-    if (!priceDiff && !nameDiff && !taxDiff) {
+    if (!priceDiff && !nameDiff && !taxDiff && !costDiff) {
       return { action: 'Unchanged', message: `Already correct ("${hit.name}" / ${hit.barcode} at ${hit.price})` };
     }
     // Quick Edit (inline in the list) only covers name + inc-tax price; a tax rate change needs the full form.
     const useQuick = !taxDiff;
-    log(`Differences: ${[priceDiff && 'price', nameDiff && 'name', taxDiff && 'tax rate'].filter(Boolean).join(', ')} -> ${useQuick ? 'Quick Edit' : 'full Edit'}.`);
+    log(`Differences: ${[priceDiff && 'price', costDiff && 'cost', nameDiff && 'name', taxDiff && 'tax rate'].filter(Boolean).join(', ')} -> ${useQuick ? 'Quick Edit' : 'full Edit'}.`);
     const message = await step(`Updating "${hit.name}"`, () =>
-      useQuick ? this.quickEdit(row, hit, priceDiff, nameDiff) : this.fullEdit(row, hit, priceDiff, nameDiff, taxDiff),
+      useQuick ? this.quickEdit(keep, hit, priceDiff, nameDiff, costDiff) : this.fullEdit(keep, hit, priceDiff, nameDiff, taxDiff, costDiff),
     );
     return { action: 'Updated', message };
   }
@@ -166,7 +173,7 @@ export class ProductsPage {
   }
 
   /** Inline edit of the grid row: name and sale price (inc. tax) only. */
-  private async quickEdit(row: ProductRow, hit: GridRow, priceDiff: boolean, nameDiff: boolean): Promise<string> {
+  private async quickEdit(row: ProductRow, hit: GridRow, priceDiff: boolean, nameDiff: boolean, costDiff: boolean): Promise<string> {
     const id = (s: string) => this.page.locator(`#MainContent_gvProducts_${s}_${hit.index}`);
     log(`Found "${hit.name}" / ${hit.barcode} / ${hit.price}. Opening Quick Edit...`);
     await Promise.all([this.page.waitForLoadState('domcontentloaded'), id('EditItemButton').click()]);
@@ -175,7 +182,7 @@ export class ProductsPage {
     const shownTax = (await id('DropDownListTax').locator('option:checked').textContent())?.trim() ?? '';
     if (squash(shownTax) !== squash(row.taxRate)) {
       log(`Quick Edit shows tax "${shownTax}", sheet wants "${row.taxRate}"; switching to full Edit.`, 'warn');
-      return this.fullEdit(row, hit, priceDiff, nameDiff, true, true);
+      return this.fullEdit(row, hit, priceDiff, nameDiff, true, costDiff, true);
     }
 
     const changes: string[] = [];
@@ -183,6 +190,11 @@ export class ProductsPage {
       await id('txtSale').fill(row.price);
       await id('txtSale').press('Tab');
       changes.push(`price ${hit.price} -> ${row.price}`);
+    }
+    if (costDiff) {
+      await id('CostText').fill(row.costPrice);
+      await id('CostText').press('Tab');
+      changes.push(`cost ${hit.cost} -> ${row.costPrice}`);
     }
     if (nameDiff) {
       await id('txtName').fill(row.name);
@@ -199,7 +211,7 @@ export class ProductsPage {
     return this.verifyInList(row, hit.barcode || row.name, changes);
   }
 
-  private async fullEdit(row: ProductRow, hit: GridRow, priceDiff: boolean, nameDiff: boolean, taxDiff: boolean, fromQuick = false): Promise<string> {
+  private async fullEdit(row: ProductRow, hit: GridRow, priceDiff: boolean, nameDiff: boolean, taxDiff: boolean, costDiff: boolean, fromQuick = false): Promise<string> {
     if (!fromQuick) log(`Found "${hit.name}" / ${hit.barcode} / ${hit.price}. Opening the record...`);
 
     await Promise.all([
@@ -223,6 +235,10 @@ export class ProductsPage {
       await this.fillTaxAndPrices(row);
       if (taxDiff) changes.push(`tax "${hit.taxRate}" -> "${row.taxRate || 'none'}"`);
       if (priceDiff) changes.push(`price ${hit.price} -> ${row.price}`);
+    }
+    if (costDiff) {
+      await this.setNumber(this.form, 'product-pricing__cost-price-exc', row.costPrice);
+      changes.push(`cost ${hit.cost} -> ${row.costPrice}`);
     }
     if (nameDiff) {
       await nameBox.fill(row.name);
@@ -274,6 +290,7 @@ export class ProductsPage {
     if (row.barcode) await qa(this.form, 'product-details__barcode').fill(row.barcode);
 
     await this.fillTaxAndPrices(row);
+    if (row.costPrice) await this.setNumber(this.form, 'product-pricing__cost-price-exc', row.costPrice);
 
     // "Sell on till" is on by default in EPOS; turn it off unless the sheet asks for it.
     const asked = row.checkboxes.some((c) => squash(c.replace(/^-/, '')) === 'sell on till');
