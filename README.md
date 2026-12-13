@@ -39,3 +39,10 @@ Credentials live only in your local `.env` (git-ignored). The session is cached 
 
 ## Quick Edit vs full Edit
 Search always ticks *Show Price Details*. If only the name and/or inc-tax price differ (tax rate unchanged) the grid's **Quick Edit** is used; if the tax rate differs, the full **Edit** form is used (it has the ex-tax price and tax dropdown).
+
+## Cloud Sync (automatic, last step)
+After all rows are processed and at least one product was added/updated, the tool opens Setup -> Cloud Sync, ticks **Sync All Locations** and clicks **Schedule Sync** (Sync Immediately). Skipped in dry runs. Disable with `CLOUD_SYNC=false` in .env.
+
+## Multiple workers
+Not supported by default (single shared session, same-barcode race risks, ASP.NET WebForms pages). If ever needed, split rows across 2-3 browser contexts and run Cloud Sync once after all finish.
+

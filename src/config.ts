@@ -18,6 +18,7 @@ export interface Config {
   slowMo: number;
   timeout: number;
   reuseSession: boolean;
+  cloudSync: boolean;
   authFile: string;
   inputDir: string;
   outputDir: string;
@@ -47,6 +48,7 @@ export function loadConfig(requireCredentials = true): Config {
     slowMo: num(process.env.SLOW_MO, 150),
     timeout: num(process.env.ACTION_TIMEOUT_MS, 20_000),
     reuseSession: bool(process.env.REUSE_SESSION, true),
+    cloudSync: bool(process.env.CLOUD_SYNC, true),
     authFile: path.join(ROOT, '.auth', 'state.json'),
     inputDir: path.join(ROOT, 'input'),
     outputDir: path.join(ROOT, 'output'),

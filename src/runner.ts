@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { chromium } from 'playwright';
 import { login } from './auth.js';
+import { cloudSync } from './cloudsync.js';
 import { Config, loadConfig } from './config.js';
 import { RowResult, readProducts, writeResults } from './excel.js';
 import { MfaChannel, log } from './logger.js';
@@ -66,6 +67,23 @@ export async function runBatch(opts: RunOptions): Promise<RunSummary> {
           await page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
           results.push({ rowNumber: row.rowNumber, status: 'FAIL', message });
           log(`${label}: FAILED - ${message}`, 'error');
+        }
+      }
+
+      const changed = results.some((r) => r.status === 'PASS');
+      if (!cfg.cloudSync) {
+        log('Cloud Sync disabled (CLOUD_SYNC=false).');
+      } else if (dryRun) {
+        log('Dry run: would run Cloud Sync for all locations at the end.');
+      } else if (!changed) {
+        log('No products were added/updated, skipping Cloud Sync.');
+      } else {
+        try {
+          await cloudSync(page);
+        } catch (err) {
+          log(err instanceof Error ? err.message : String(err), 'error');
+          await page.screenshot({ path: path.join(cfg.outputDir, 'screenshots', 'cloudsync.png') }).catch(() => undefined);
+          results.push({ rowNumber: 0, status: 'FAIL', message: `Cloud Sync failed: ${err instanceof Error ? err.message : err}` });
         }
       }
     } finally {
